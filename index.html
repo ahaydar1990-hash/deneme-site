@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sayı Depolama DApp | Sepolia</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <div class="container">
+        <header>
+            <h1>Sayı Depolama DApp</h1>
+            <p>Sepolia Ağında Çalışır</p>
+            <button id="connectWalletBtn" onclick="connectWallet()">Cüzdanı Bağla</button>
+            <p id="walletAddress" class="wallet-status">Cüzdan bağlı değil</p>
+        </header>
+
+        <main id="dappContent" class="hidden">
+            <div class="card">
+                <h2>Kontrat Bilgileri</h2>
+                <p><strong>Kontrat Sahibi:</strong> <span id="ownerDisplay">Yükleniyor...</span></p>
+                <p><strong>Toplam Kayıtlı Sayı:</strong> <span id="countDisplay">0</span></p>
+                <p><strong>Kayıtlı Sayılar:</strong> <span id="allDisplay">Yok</span></p>
+                <button onclick="updateData()" class="refresh-btn">Verileri Yenile</button>
+            </div>
+
+            <div class="card">
+                <h2>Yeni Sayı Ekle</h2>
+                <div class="input-group">
+                    <input type="number" id="numInput" placeholder="Bir sayı girin..." />
+                    <button onclick="storeNumber()" id="storeBtn">Sayıyı Kaydet</button>
+                </div>
+                <p id="txStatus" class="tx-status"></p>
+            </div>
+        </main>
+    </div>
+
+    <!-- Ethers.js kütüphanesini dahil ediyoruz -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.7.0/ethers.umd.min.js"></script>
+    
+    <script>
+        let provider;
+        let signer;
+        let contract;
+
+        // Kontrat adresin
+        const contractAddress = "0x7176b8664591897f7E1e4105B7BA85e0821DC8CE";
+        
+        // Bana verdiğin ABI kodları
+        const contractABI = [
+            { "inputs": [{ "internalType": "uint256", "name": "num", "type": "uint256" }], "name": "store", "outputs": [], "stateMutability": "nonpayable", "type": "function" },
+            { "inputs": [], "stateMutability": "nonpayable", "type": "constructor" },
+            { "inputs": [], "name": "getCount", "outputs": [{ "internalType": "uint256", "name": "", "type": "uint256" }], "stateMutability": "view", "type": "function" },
+            { "inputs": [], "name": "owner", "outputs": [{ "internalType": "address", "name": "", "type": "address" }], "stateMutability": "view", "type": "function" },
+            { "inputs": [], "name": "retrieveAll", "outputs": [{ "internalType": "uint256[]", "name": "", "type": "uint256[]" }], "stateMutability": "view", "type": "function" }
+        ];
+
+        async function connectWallet() {
+            if (typeof window.ethereum !== "undefined") {
+                try {
+                    // Ethers.js v6 sağlayıcısını (provider) başlat
+                    provider = new ethers.BrowserProvider(window.ethereum);
+                    
+                    // Kullanıcıdan MetaMask bağlantısı iste
+                    await provider.send("eth_requestAccounts", []);
+                    signer = await provider.getSigner();
+                    
+                    const address = await signer.getAddress();
+                    document.getElementById("walletAddress").innerText = "🟢 Bağlı: " + address.substring(0, 6) + "..." + address.substring(38);
+                    document.getElementById("connectWalletBtn").style.display = "none";
+                    
+                    // İçeriği görünür yap
+                    document.getElementById("dappContent").classList.remove("hidden");
+
+                    // Kontratı başlat
+                    contract = new ethers.Contract(contractAddress, contractABI, signer);
+                    
+                    // Verileri çek
+                    updateData();
+                } catch (error) {
+                    console.error("Bağlantı hatası:", error);
+                    alert("Cüzdan bağlanırken bir hata oluştu veya reddedildi.");
+                }
+            } else {
+                alert("Lütfen tarayıcınıza MetaMask eklentisini kurun!");
+            }
+        }
+
+        async function updateData() {
+            if (!contract) return;
+            try {
+                // Kontrattan verileri okuyoruz (View fonksiyonları)
+                const owner = await contract.owner();
+                document.getElementById("ownerDisplay").innerText = owner;
+
+                const count = await contract.getCount();
+                document.getElementById("countDisplay").innerText = count.toString();
+
+                const allNums = await contract.retrieveAll();
+                document.getElementById("allDisplay").innerText = allNums.length > 0 ? allNums.join(", ") : "Henüz sayı yok";
+            } catch (error) {
+                console.error("Veri okuma hatası:", error);
+            }
+        }
+
+        async function storeNumber() {
+            if (!contract) return;
+            
+            const numInput = document.getElementById("numInput").value;
+            const statusText = document.getElementById("txStatus");
+            const storeBtn = document.getElementById("storeBtn");
+
+            if (numInput === "") {
+                alert("Lütfen geçerli bir sayı girin.");
+                return;
+            }
+
+            try {
+                storeBtn.disabled = true;
+                statusText.innerText = "İşlem cüzdanda onaylanıyor...";
+                statusText.style.color = "#e67e22";
+
+                // Kontrata yazma işlemi (Transaction)
+                const tx = await contract.store(numInput);
+                
+                statusText.innerText = "İşlem ağa gönderildi. Blok onayı bekleniyor... (Bu biraz sürebilir)";
+                
+                // İşlemin bloğa kazınmasını bekle
+                await tx.wait();
+
+                statusText.innerText = "🎉 İşlem başarıyla onaylandı!";
+                statusText.style.color = "#27ae60";
+                
+                document.getElementById("numInput").value = "";
+                
+                // Yeni verileri ekrana yansıtmak için güncelle
+                updateData();
+            } catch (error) {
+                console.error("İşlem hatası:", error);
+                statusText.innerText = "İşlem iptal edildi veya hata oluştu.";
+                statusText.style.color = "#e74c3c";
+            } finally {
+                storeBtn.disabled = false;
+                setTimeout(() => { if(statusText.innerText.includes("hata")) statusText.innerText = ""; }, 5000);
+            }
+        }
+    </script>
+</body>
+</html>
